@@ -794,7 +794,8 @@ test('a change to either Dev profile formula runs the promo CLI identity guard',
 test('build jobs assemble the pinned app after checkout and before any workspace use', () => {
   for (const name of ['ci', 'agent-release-artifact', 'changelog', 'desktop-auto-release', 'desktop-windows-release',
     'desktop-macos', 'desktop-linux-release', 'android-release', 'deploy', 'self-host-images', 'agent-workspace-acceptance',
-    'agent-quality', 'ios-testflight', 'event-demo-paid-canary', 'node-build', 'public-quality']) {
+    'agent-quality', 'ios-testflight', 'event-demo-paid-canary', 'node-build', 'public-quality',
+    'desktop-windows-store']) {
     const body = readFileSync('.github/workflows/' + name + '.yml', 'utf8');
     const jobs = body.split(/^  [a-z0-9_-]+:\s*$/m).filter(job => job.includes('actions/checkout@') && job.includes('src/agent'));
     const prepare = 'node scripts/agent-source.mjs --prepare';
