@@ -22,14 +22,14 @@ auth:
   loginPath: /agent/qa-sign-in
   secrets: [QA_EMAIL, QA_PASSWORD]
 routes:
-  # A fresh browser first sees the language step that wraps the whole app.
-  - path: /agent/sign-in
+  # Explicit first-visit language links retain the picker. Ordinary entry goes straight through.
+  - path: /agent/sign-in?chooseLanguage=1
     expectVisible: "css=[data-qa=language-entry]"
     allowConsole:
       # Cloudflare's edge injects its Web Analytics beacon into public responses; Agent's CSP
       # blocks it on purpose. It is outside the image and absent on the private candidate.
       - 'static\.cloudflareinsights\.com'
-  - path: /agent/app
+  - path: /agent/app?chooseLanguage=1
     expectVisible: "css=[data-qa=language-entry]"
     allowConsole:
       - 'static\.cloudflareinsights\.com'
@@ -42,7 +42,6 @@ flows:
     viewport: desktop
     steps:
       - goto: /agent/qa-sign-in
-      - click: "css=[data-qa=language-continue]"
       - fill: { selector: "css=[data-qa=qa-sign-in-email]", value: "${QA_EMAIL}" }
       - fill: { selector: "css=[data-qa=qa-sign-in-password]", value: "${QA_PASSWORD}" }
       - click: "css=[data-qa=qa-sign-in-submit]"
@@ -62,7 +61,6 @@ flows:
     # The runner rejects YAML aliases. Keep these steps in sync with signed-in-entry.
     steps:
       - goto: /agent/qa-sign-in
-      - click: "css=[data-qa=language-continue]"
       - fill: { selector: "css=[data-qa=qa-sign-in-email]", value: "${QA_EMAIL}" }
       - fill: { selector: "css=[data-qa=qa-sign-in-password]", value: "${QA_PASSWORD}" }
       - click: "css=[data-qa=qa-sign-in-submit]"
@@ -75,12 +73,12 @@ flows:
   - name: language-picker-tablet
     viewport: tablet
     steps:
-      - goto: /agent/sign-in
+      - goto: /agent/sign-in?chooseLanguage=1
       - click: 'css=[data-qa="language-entry"] [role="combobox"]'
       - expectVisible: 'css=[role="listbox"]'
   - name: language-picker-mobile
     viewport: mobile
     steps:
-      - goto: /agent/sign-in
+      - goto: /agent/sign-in?chooseLanguage=1
       - click: 'css=[data-qa="language-entry"] [role="combobox"]'
       - expectVisible: 'css=[role="listbox"]'
