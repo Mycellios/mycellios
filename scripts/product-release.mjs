@@ -71,8 +71,15 @@ function contains(ancestor, revision) {
   }
 }
 
+// Coordinator-side modules with no node protocol, registration, admission or update surface.
+// The rest of the coordinator talks to installed nodes, so it stays on the coordinated path.
+export const hostedCoordinatorModules = [
+  'src/coordinator/activation-retry.ts',
+  'src/coordinator/deployment-control-plane.ts',
+  'src/contracts/activation-incident.ts',
+];
 const serverSource = path => /^src\/agent\/apps\/(api|worker)\/src\/[A-Za-z0-9._/-]+$/.test(path) ||
-  path === 'src/agent/packages/adapters/src/executor.ts';
+  path === 'src/agent/packages/adapters/src/executor.ts' || hostedCoordinatorModules.includes(path);
 
 // Exact files that may travel with a server change; none of them justifies a deploy on its own.
 const serverCompanions = new Set([
@@ -81,7 +88,7 @@ const serverCompanions = new Set([
 ]);
 const accompaniesServer = path => serverCompanions.has(path) ||
   /^src\/agent\/changelog\.d\/[A-Za-z0-9._-]+\.md$/.test(path) ||
-  /^src\/agent\/packages\/adapters\/src\/[A-Za-z0-9._/-]+\.test\.ts$/.test(path);
+  /^(src\/agent\/packages\/adapters\/src|tests)\/[A-Za-z0-9._/-]+\.test\.ts$/.test(path);
 
 export function isHostedOnlyChange(paths) {
   return paths.some(serverSource) && paths.every(path => serverSource(path) || accompaniesServer(path));
