@@ -5,15 +5,65 @@ from pathlib import Path as P
 import threading, json, uuid
 results={}
 guard=threading.Lock()
+# Optional, reclaimable Linux page cache. Only the prepared manifest can
+# name a file. Hints never pin RAM, change the renderer or skip verification.
+_image_weights = ('qwen3vl_8b_int8_convrot.safetensors',
+                  'chatrlabs_qwen_image21_step90000_bf16.safetensors',
+                  'qwen_image_2.1_vae_bf16.safetensors')
+_video_weights = ('qwen3vl_32b_minimax_h3_int4.safetensors',
+                  'minimax-h3-ref2va-int4.safetensors',
+                  'turbo.safetensors', 'minimax_h3_video_vae_int8_convrot.safetensors',
+                  'minimax_h3_audio_vae_fp32.safetensors')
+_cache_epoch = threading.Event()
+_prepared = threading.Event()
+_original_phase = setphase
+
+def _read_ahead(paths, stop, budget):
+ # Bounded requests keep cancellation responsive. No user-space weight copy.
+ for index,(path,size) in enumerate(paths):
+  if stop.is_set() or budget <= 0:return
+  try:
+   with path.open('rb') as stream:
+    fd=stream.fileno()
+    if os.fstat(fd).st_size!=size:continue
+    window=min(size,budget//(len(paths)-index))
+    for offset in range(0,window,2**20):
+     if stop.is_set() or budget<=0:return
+     length=min(2**20,window-offset)
+     os.posix_fadvise(fd,offset,length,os.POSIX_FADV_WILLNEED)
+     budget-=length
+  except OSError:return
+
+def _stage_cache(phase):
+ global _cache_epoch
+ _cache_epoch.set()
+ if not _prepared.is_set() or not hasattr(os,'POSIX_FADV_WILLNEED'):return
+ if phase not in ('ready','image','video'):return
+ try:
+  mib=int(os.environ.get('MYCELLIOS_MEDIA_READAHEAD_MIB','0'))
+  if not 1<=mib<=4096:return
+  manifest={P(name).name:(P(name),size) for _,name,_,size in files}
+  names=_video_weights if phase=='video' else _image_weights
+  paths=[manifest[name] for name in names]
+  _cache_epoch=threading.Event()
+  threading.Thread(target=_read_ahead,args=(paths,_cache_epoch,mib*2**20),daemon=True).start()
+ except (ValueError,KeyError,RuntimeError,OSError):return
+
+def setphase(phase):
+ _original_phase(phase)
+ _stage_cache(phase)
+
 def prepare():
  try:
   setphase('preparing')
   for item in files:P(item[1]).parent.mkdir(parents=True,exist_ok=True)
-  if P('ready').exists():setphase('ready');return
+  if P('ready').exists():
+   _prepared.set();setphase('ready');return
   with cf.ThreadPoolExecutor(4) as pool:
    tasks=[pool.submit(install),pool.submit(tela)]+[pool.submit(fetch,x) for x in files]
    for task in cf.as_completed(tasks):task.result()
   P('ready').touch()
+  _prepared.set()
   setphase('ready')
  except Exception:
   setphase('failed')
@@ -65,6 +115,10 @@ class Handler(Handler):
   self.end_headers()
   self.wfile.write(body)
  def do_GET(self):
+  if self.path=='/jobs/ready':
+   if not _prepared.is_set():return self.shared_reply(503)
+   if lock.locked():return self.shared_reply(409)
+   return self.shared_reply(200,b'{"ready":true}')
   if not self.path.startswith('/jobs/'):
    if '-' in state.get('job_id','') and self.path.partition('?')[0] in ('/dog.png','/clip.mp4','/status'):
     if self.path.startswith('/status'):return self.shared_reply(200,json.dumps({'phase':state['phase']}).encode())

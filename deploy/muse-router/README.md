@@ -99,3 +99,51 @@ antes de recoger el resultado, revisar la reserva sin reenviar el encargo.
 Si la GPU rechaza la solicitud antes de aceptarla, se libera la reserva al
 momento. Si se pierde el resultado sin recibo, el coordinador libera la reserva
 a los 90 minutos sin reenvío. No se tocan las compras con recibo o en sondeo.
+
+### Preparación de memoria por fase
+
+En el trabajador multimedia v16, el vídeo necesita primero una imagen de
+referencia. Conserva ambos juegos de pesos verificados en disco. Configura
+`MYCELLIOS_MEDIA_READAHEAD_MIB` de 1 a 4096 para pedir a Linux que adelante
+lecturas de los archivos de la fase actual en la caché recuperable. El valor
+predeterminado es 0. Al pasar a vídeo se cancelan las siguientes lecturas de
+imagen. El límite es por fase y se reparte entre sus archivos. El núcleo
+puede descartar las páginas. Este ajuste deja intactos el grafo, la precisión
+y el bloqueo exclusivo. Retira la variable para desactivarlo.
+
+En el origen multimedia autenticado, comprueba `GET /jobs/ready` antes
+de enviar trabajo. Un 503 indica preparación pendiente, un 409 indica
+ocupación y un 200 indica que terminó la preparación y el bloqueo estaba
+libre al consultar. El POST sigue decidiendo la admisión. La señal no mide
+tiempo de inferencia ni garantiza que los pesos estén en VRAM.
+
+### Operación privada con tres nodos
+
+Desde `python/`, ejecuta `python3 -m distributed_runtime.salad_dispatch plan`
+para revisar los pesos por fase sin conectar a Salad. Configura tres grupos
+independientes de una réplica cada uno. Usa 24 GiB de VRAM por grupo y
+24, 24 y 16 GiB de RAM para Qwen4, Cyber y multimedia, respectivamente.
+El margen calculado excluye el sistema, las activaciones y la caché de contexto.
+Verifica esos consumos en cada máquina antes de admitir tráfico.
+
+Usa dos archivos JSON privados con permisos 0600 fuera del repositorio.
+El primero contiene los orígenes HTTPS de Salad en `qwen` y `media`, y la
+clave de Salad en `key`. El segundo contiene el origen `cyber` y su token
+independiente en `key`. Omite el segundo archivo cuando no uses Cyber.
+Reserva esta herramienta al operador. Los clientes siguen usando la pasarela
+con consentimiento y contabilidad. Los trabajos compiten por las mismas GPU.
+Usa grupos aislados para medir rendimiento. El anfitrión puede leer los datos.
+
+Con el trabajador multimedia actualizado y ambos archivos en rutas privadas:
+
+```sh
+python3 -m distributed_runtime.salad_dispatch --config "$GPU_CONFIG" --cyber-config "$CYBER_CONFIG" ready qwen4 cyber image video
+python3 -m distributed_runtime.salad_dispatch --config "$GPU_CONFIG" --cyber-config "$CYBER_CONFIG" batch "$BATCH_FILE"
+```
+
+El lote es un objeto JSON con una lista `tasks` de hasta 16 objetos con
+`model` y `prompt`. Para `image` y `video` añade `out` con una ruta nueva.
+Protege la entrada y la salida como contenido privado. Guarda el identificador
+emitido antes del envío multimedia y recupera el resultado con `poll --kind
+image --job-id UUID --out RUTA` (o `video`) y la misma configuración.
+No repitas una generación si se desconoce el resultado.
