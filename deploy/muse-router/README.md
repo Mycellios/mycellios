@@ -99,3 +99,20 @@ antes de recoger el resultado, revisar la reserva sin reenviar el encargo.
 Si la GPU rechaza la solicitud antes de aceptarla, se libera la reserva al
 momento. Si se pierde el resultado sin recibo, el coordinador libera la reserva
 a los 90 minutos sin reenvío. No se tocan las compras con recibo o en sondeo.
+
+### Preparación de memoria por fase
+
+En el trabajador multimedia v16, el vídeo necesita primero una imagen de
+referencia. Conserva ambos juegos de pesos verificados en disco. Configura
+`MYCELLIOS_MEDIA_READAHEAD_MIB` de 1 a 4096 para pedir a Linux que adelante
+lecturas de los archivos de la fase actual en la caché recuperable. El valor
+predeterminado es 0. Al pasar a vídeo se cancelan las siguientes lecturas de
+imagen. El límite es por fase y se reparte entre sus archivos. El núcleo
+puede descartar las páginas. Este ajuste deja intactos el grafo, la precisión
+y el bloqueo exclusivo. Retira la variable para desactivarlo.
+
+En el origen multimedia autenticado, comprueba `GET /jobs/ready` antes
+de enviar trabajo. Un 503 indica preparación pendiente, un 409 indica
+ocupación y un 200 indica que terminó la preparación y el bloqueo estaba
+libre al consultar. El POST sigue decidiendo la admisión. La señal no mide
+tiempo de inferencia ni garantiza que los pesos estén en VRAM.
