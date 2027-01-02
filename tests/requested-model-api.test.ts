@@ -68,6 +68,7 @@ describe("requested model API activation flow", () => {
     expect(response.json().model.status).toBe("activating");
     expect(manager.activated.map((model) => model.id)).toEqual(["qwen-ui"]);
     const stored = (await runtime.store.getRequestedModel("qwen-ui"))!;
+    expect(stored.minimumNodes).toBe(2);
     expect(stored.activationRequestedAt).not.toBeNull();
     expect(stored.activationError).toBeNull();
     const timeline = await runtime.app.inject({
@@ -153,7 +154,7 @@ describe("requested model API activation flow", () => {
     expect(await runtime.store.getRequestedModel(request.id)).toMatchObject({ contextTokens: 8192, profile: null });
   });
 
-  it("accepts a one-node request so a model that fits one node stays unsplit", async () => {
+  it.each([{}, { minimumNodes: 1 }])("allows a single node with request options %j", async (options) => {
     const manager = new FakeActivationManager();
     vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
     runtime = await createCoordinator({
@@ -173,7 +174,7 @@ describe("requested model API activation flow", () => {
     const accepted = await runtime.app.inject({
       method: "POST",
       url: "/public/v1/requested-models",
-      payload: { ...payload, minimumNodes: 1 },
+      payload: { ...payload, ...options },
     });
     const rejected = await runtime.app.inject({
       method: "POST",

@@ -1683,7 +1683,10 @@ credential and enrollment data out of model files. See
    ```
 
 6. Inspect `/public/v1/snapshot` and the requested model timeline.
-   `minimumNodes` is a floor. If capacity is short, connect another eligible
+   New requests default to `minimumNodes: 1` in the panel and API. The planner
+   can split a model across eligible workers when it does not fit on one.
+   The example explicitly requires two. Existing requests keep their stored
+   minimum until resubmitted. If capacity is short, connect another eligible
    worker or reduce the requested context within the approved limits. For
    `waiting_evidence`, check each runtime measurement and the directed links
    from head through tail and back. Keep the example's single active sequence

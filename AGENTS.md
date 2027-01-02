@@ -851,6 +851,10 @@ These rules apply to the complete repository.
 
 ## Execution route admission
 
+- The model request API and Models panel default to one eligible node. Keep
+  explicit higher minima and verify both single-node fit and multi-node splits
+  with requested-model-api and auto-distribute tests.
+
 - Keep the private three-node Salad profile separate from the public catalog.
   Budget RAM and VRAM per host. Image and video share a single GPU lock,
   including the reference image for video. Keep the v16 media manifest,

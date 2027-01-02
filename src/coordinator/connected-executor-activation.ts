@@ -463,7 +463,7 @@ export function buildConnectedExecutorActivationSnapshot(
   }
   // Several disjoint pairs, or a hub with two leaves, can all have return
   // paths without forming a single route large enough for this model.
-  if (llamaCpp && minimumStages > 1 && requiredLayers > 0
+  if (llamaCpp && requiredLayers > 0
     && needsMoreLinkEvidence(nodes, measuredLinks, baseConfig, requiredLayers, requiredMemory)) {
     return { capacityNodes, config: null, ...awaitingLinks,
       readinessDetails: ["Waiting for one measured head-to-tail route with enough layers, memory and a return link."] };
@@ -669,7 +669,8 @@ function needsMoreLinkEvidence(
       reliability *= node.availability;
       if (reliability < config.workload.minRouteAvailability) return false;
       if (used.size + 1 >= minimumStages && supports("tail") && free >= memory && depth >= layers
-        && reliability * quality(node.id, head) >= config.workload.minRouteAvailability) return true;
+        && (used.size === 0 ? supports("head")
+          : reliability * quality(node.id, head) >= config.workload.minRouteAvailability)) return true;
       if (used.size + 1 >= Math.min(maximumStages, layers) || !supports(used.size ? "middle" : "head")) return false;
       used.add(node.id);
       for (const next of nodes) {
