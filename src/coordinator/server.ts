@@ -57,7 +57,7 @@ import {
   supportAssistantRateKey,
   type SupportAssistantRateState,
 } from "./support-assistant-rate.js";
-import { SUPPORT_OMNIROUTE_MODEL, streamOmniRouteSupport } from "./support-assistant-omniroute.js";
+import { createSupportRuntime, SUPPORT_OMNIROUTE_MODEL, streamOmniRouteSupport } from "./support-assistant-omniroute.js";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { createHash, createPublicKey, generateKeyPairSync, randomUUID, timingSafeEqual } from "node:crypto";
 import {
@@ -3848,34 +3848,10 @@ export async function createCoordinator(
   });
 
   const supportOmniRoute = config.supportAssistantOmniRoute;
-  const supportProvider = supportOmniRoute ? "omniroute" : "mycellios-network";
-  const availableNetworkSupportModels = async (): Promise<string[]> =>
-    (await benchmarkableActiveModelIds()).sort((left, right) => left.localeCompare(right));
-
-  const supportRuntimeSettings = <T extends { modelId: string | null }>(settings: T): T =>
-    supportOmniRoute ? { ...settings, modelId: SUPPORT_OMNIROUTE_MODEL } : settings;
-
-  const availableSupportAssistantModels = async (): Promise<string[]> => supportOmniRoute
-    ? supportOmniRoute.apiKey && supportOmniRoute.origin ? [SUPPORT_OMNIROUTE_MODEL] : []
-    : availableNetworkSupportModels();
-
-  const publicSupportAssistantConfig = async () => {
-    const settings = supportRuntimeSettings(await store.getSupportAssistantSettings());
-    const availableModels = await availableSupportAssistantModels();
-    const selectedModel = resolveSupportAssistantModel(settings, availableModels);
-    return {
-      enabled: settings.enabled,
-      available: settings.enabled && selectedModel !== null,
-      provider: supportProvider,
-      configuredModel: settings.modelId,
-      selectedModel,
-      availableModels,
-      welcomeMessage: settings.welcomeMessage,
-      suggestions: settings.suggestions,
-      allowDeviceControl: settings.allowDeviceControl,
-      updatedAt: settings.updatedAt ? new Date(settings.updatedAt).toISOString() : null,
-    };
-  };
+  const {
+    supportProvider, availableNetworkSupportModels, supportRuntimeSettings,
+    availableSupportAssistantModels, publicSupportAssistantConfig,
+  } = createSupportRuntime(supportOmniRoute, benchmarkableActiveModelIds, () => store.getSupportAssistantSettings());
 
   app.get("/public/v1/assistant/config", async () => (await publicSupportAssistantConfig()));
 

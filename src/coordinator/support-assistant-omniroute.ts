@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import type { CoordinatorConfig } from "../core/config.js";
+import { resolveSupportAssistantModel, type SupportAssistantSettings } from "../support/assistant.js";
 import type { FastifyReply } from "fastify";
 import { z } from "zod";
 import type { ChatCompletionRequest } from "../contracts/types.js";
@@ -23,6 +25,46 @@ const chunkSchema = z.object({
     total_tokens: z.number().int().nonnegative(),
   }).nullish(),
 });
+
+export function createSupportRuntime(
+  supportOmniRoute: CoordinatorConfig["supportAssistantOmniRoute"],
+  benchmarkableActiveModelIds: () => Promise<string[]>,
+  readSettings: () => Promise<SupportAssistantSettings>,
+) {
+  const supportProvider: "omniroute" | "mycellios-network" = supportOmniRoute ? "omniroute" : "mycellios-network";
+  const availableNetworkSupportModels = async (): Promise<string[]> =>
+    (await benchmarkableActiveModelIds()).sort((left, right) => left.localeCompare(right));
+
+  const supportRuntimeSettings = <T extends { modelId: string | null }>(settings: T): T =>
+    supportOmniRoute ? { ...settings, modelId: SUPPORT_OMNIROUTE_MODEL } : settings;
+
+  const availableSupportAssistantModels = async (): Promise<string[]> => supportOmniRoute
+    ? supportOmniRoute.apiKey && supportOmniRoute.origin ? [SUPPORT_OMNIROUTE_MODEL] : []
+    : availableNetworkSupportModels();
+
+  const publicSupportAssistantConfig = async () => {
+    const settings = supportRuntimeSettings(await readSettings());
+    const availableModels = await availableSupportAssistantModels();
+    const selectedModel = resolveSupportAssistantModel(settings, availableModels);
+    return {
+      enabled: settings.enabled,
+      available: settings.enabled && selectedModel !== null,
+      provider: supportProvider,
+      configuredModel: settings.modelId,
+      selectedModel,
+      availableModels,
+      welcomeMessage: settings.welcomeMessage,
+      suggestions: settings.suggestions,
+      allowDeviceControl: settings.allowDeviceControl,
+      updatedAt: settings.updatedAt ? new Date(settings.updatedAt).toISOString() : null,
+    };
+  };
+
+  return {
+    supportProvider, availableNetworkSupportModels, supportRuntimeSettings,
+    availableSupportAssistantModels, publicSupportAssistantConfig,
+  };
+}
 
 export async function streamOmniRouteSupport(
   reply: FastifyReply,
