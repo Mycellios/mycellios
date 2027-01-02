@@ -60,6 +60,9 @@ export function storeConfig(installer, { version, buildResources, identity }) {
       artifactName: storeFileName(version),
       backgroundColor: 'transparent',
       languages: ['en-US', 'es-ES'],
+      // Partner Center rejects MSIX packages whose minimum is 10.0.17134 or older (Windows 10 1809 onwards).
+      minVersion: '10.0.17763.0',
+      maxVersionTested: '10.0.26100.0',
       capabilities: ['runFullTrust', 'microphone'],
     },
   };

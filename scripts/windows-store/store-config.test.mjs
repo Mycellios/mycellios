@@ -37,6 +37,7 @@ test('the Store configuration is an unsigned MSIX with the reserved identity', (
   assert.equal(config.appx.publisherDisplayName, 'Example Publisher');
   assert.ok(config.appx.capabilities.includes('runFullTrust'));
   assert.ok(!('reserved' in config.appx));
+  assert.equal(config.appx.minVersion, '10.0.17763.0');
   assert.equal(STORE_ID, '9NDDS8G2VWHD');
   assert.throws(() => storeConfig(installer, { version: '1.2', buildResources: 'x', identity }), /Invalid Desktop version/);
 });
