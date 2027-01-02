@@ -149,7 +149,7 @@ def scenario(work, connect):
     ok("public-auth-only-salad", all(entry[3] is None and entry[4] == SALAD and entry[0] != "cyber" for entry in log), log)
 
     code, r = cli(*ALL, "run", "--model", "cyber", "--prompt-file", prompt)
-    ok("chat-cyber-bearer-only", code == 0 and all(e[0] == "cyber" and e[3] == "Bearer " + BEARER and e[4] is None for e in log), (r, log))
+    ok("chat-cyber-bearer-only", code == 0 and r["content"] == "Hola mundo" and len(posts()) == 1 and all(e[0] == "cyber" and e[3] == "Bearer " + BEARER and e[4] is None for e in log), (r, log))
 
     image = private("in.png", "x"); Path(image).write_bytes(PNG)
     code, r = cli(*PUB, "run", "--model", "qwen4", "--prompt-file", prompt, "--image", image)
