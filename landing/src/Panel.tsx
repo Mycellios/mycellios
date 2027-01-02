@@ -75,6 +75,9 @@ import type {
   HubCatalogSort,
   RequestModelInput,
   RequestedModelCapacity,
+  SupportAssistantAdminResponse,
+  SupportAssistantAdminSettings,
+  SupportAssistantPublicConfig,
   SystemLogEntry,
   SystemLogSnapshot,
   WorkerCredentialSummary,
@@ -920,36 +923,6 @@ function PanelScreen({ mobileEntry = false, accountEntry = false, onLocationChan
   );
 }
 
-interface AssistantAdminSettings {
-  enabled: boolean;
-  modelId: string | null;
-  systemPrompt: string;
-  welcomeMessage: string;
-  suggestions: string[];
-  maxOutputTokens: number;
-  temperature: number;
-  allowDeviceControl: boolean;
-  updatedAt: number;
-}
-
-interface AssistantAdminRuntime {
-  enabled: boolean;
-  available: boolean;
-  provider: "mycellios-network";
-  configuredModel: string | null;
-  selectedModel: string | null;
-  availableModels: string[];
-  welcomeMessage: string;
-  suggestions: string[];
-  allowDeviceControl: boolean;
-  updatedAt: string | null;
-}
-
-interface AssistantAdminResponse {
-  settings: AssistantAdminSettings;
-  runtime: AssistantAdminRuntime;
-}
-
 export function AssistantAdmin({
   apiOrigin,
   adminToken,
@@ -962,8 +935,8 @@ export function AssistantAdmin({
   onAdminTokenChange: (token: string) => void;
 }) {
   const [draftToken, setDraftToken] = useState(adminToken);
-  const [settings, setSettings] = useState<AssistantAdminSettings | null>(null);
-  const [runtime, setRuntime] = useState<AssistantAdminRuntime | null>(null);
+  const [settings, setSettings] = useState<SupportAssistantAdminSettings | null>(null);
+  const [runtime, setRuntime] = useState<SupportAssistantPublicConfig | null>(null);
   const [fleet, setFleet] = useState<FleetContributionStatus | null>(null);
   const [fleetAction, setFleetAction] = useState<"activate" | "pause" | null>(null);
   const [fleetConfirmation, setFleetConfirmation] = useState<"activate" | "pause" | null>(null);
@@ -988,7 +961,7 @@ export function AssistantAdmin({
     return trimmed ? { authorization: `Bearer ${trimmed}` } : {};
   }
 
-  function applyResponse(response: AssistantAdminResponse) {
+  function applyResponse(response: SupportAssistantAdminResponse) {
     setSettings(response.settings);
     setRuntime(response.runtime);
     setSuggestionsText(response.settings.suggestions.join("\n"));
@@ -1026,7 +999,7 @@ export function AssistantAdmin({
               const body = await response.json().catch(() => null) as { error?: { message?: string } } | null;
               throw new Error(body?.error?.message ?? `HTTP ${response.status}`);
             }
-            return response.json() as Promise<AssistantAdminResponse>;
+            return response.json() as Promise<SupportAssistantAdminResponse>;
           });
       const [assistantResult, fleetStatus] = await Promise.all([
         assistantRequest,
@@ -1064,7 +1037,7 @@ export function AssistantAdmin({
     return () => window.clearInterval(interval);
   }, [settings, apiOrigin, authSession?.accessToken, draftToken]);
 
-  function update<K extends keyof AssistantAdminSettings>(key: K, value: AssistantAdminSettings[K]) {
+  function update<K extends keyof SupportAssistantAdminSettings>(key: K, value: SupportAssistantAdminSettings[K]) {
     setSettings((current) => current ? { ...current, [key]: value } : current);
     setSaved(false);
   }
@@ -1104,7 +1077,7 @@ export function AssistantAdmin({
               const body = await response.json().catch(() => null) as { error?: { message?: string } } | null;
               throw new Error(body?.error?.message ?? `HTTP ${response.status}`);
             }
-            return response.json() as Promise<AssistantAdminResponse>;
+            return response.json() as Promise<SupportAssistantAdminResponse>;
           });
       applyResponse(result);
       if (draftToken.trim()) onAdminTokenChange(draftToken.trim());
