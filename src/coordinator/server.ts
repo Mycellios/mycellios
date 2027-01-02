@@ -57,6 +57,7 @@ import {
   supportAssistantRateKey,
   type SupportAssistantRateState,
 } from "./support-assistant-rate.js";
+import { SUPPORT_OMNIROUTE_MODEL, streamOmniRouteSupport } from "./support-assistant-omniroute.js";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { createHash, createPublicKey, generateKeyPairSync, randomUUID, timingSafeEqual } from "node:crypto";
 import {
@@ -3846,17 +3847,26 @@ export async function createCoordinator(
     }
   });
 
-  const availableSupportAssistantModels = async (): Promise<string[]> =>
+  const supportOmniRoute = config.supportAssistantOmniRoute;
+  const supportProvider = supportOmniRoute ? "omniroute" : "mycellios-network";
+  const availableNetworkSupportModels = async (): Promise<string[]> =>
     (await benchmarkableActiveModelIds()).sort((left, right) => left.localeCompare(right));
 
+  const supportRuntimeSettings = <T extends { modelId: string | null }>(settings: T): T =>
+    supportOmniRoute ? { ...settings, modelId: SUPPORT_OMNIROUTE_MODEL } : settings;
+
+  const availableSupportAssistantModels = async (): Promise<string[]> => supportOmniRoute
+    ? supportOmniRoute.apiKey ? [SUPPORT_OMNIROUTE_MODEL] : []
+    : availableNetworkSupportModels();
+
   const publicSupportAssistantConfig = async () => {
-    const settings = (await store.getSupportAssistantSettings());
-    const availableModels = (await availableSupportAssistantModels());
+    const settings = supportRuntimeSettings(await store.getSupportAssistantSettings());
+    const availableModels = await availableSupportAssistantModels();
     const selectedModel = resolveSupportAssistantModel(settings, availableModels);
     return {
       enabled: settings.enabled,
       available: settings.enabled && selectedModel !== null,
-      provider: "mycellios-network" as const,
+      provider: supportProvider,
       configuredModel: settings.modelId,
       selectedModel,
       availableModels,
@@ -3883,27 +3893,31 @@ export async function createCoordinator(
   app.get("/public/v1/admin/assistant", async (request, reply) => {
     if (!await authorizeAdministrativeMutation(request, reply)) return;
     return {
-      settings: (await store.getSupportAssistantSettings()),
-      runtime: (await publicSupportAssistantConfig()),
+      settings: supportRuntimeSettings(await store.getSupportAssistantSettings()),
+      runtime: await publicSupportAssistantConfig(),
     };
   });
 
   app.put("/public/v1/admin/assistant", async (request, reply) => {
     if (!await authorizeAdministrativeMutation(request, reply)) return;
     const body = supportAssistantSettingsUpdateSchema.parse(request.body);
-    const availableModels = (await availableSupportAssistantModels());
-    if (body.modelId && !availableModels.includes(body.modelId)) {
+    const permittedModels = supportOmniRoute ? [SUPPORT_OMNIROUTE_MODEL] : await availableNetworkSupportModels();
+    if (body.modelId && !permittedModels.includes(body.modelId)) {
       return reply.code(409).send({
         error: {
           code: "assistant_model_not_available",
-          message: `${body.modelId} is not currently announced by a real mycellios inference node.`,
+          message: supportOmniRoute
+            ? `The support deployment only permits ${SUPPORT_OMNIROUTE_MODEL}.`
+            : `${body.modelId} is not currently announced by a real mycellios inference node.`,
         },
       });
     }
-    const settings = (await store.saveSupportAssistantSettings(body));
+    const saved = await store.saveSupportAssistantSettings(supportOmniRoute
+      ? { ...body, modelId: (await store.getSupportAssistantSettings()).modelId }
+      : body);
     return {
-      settings,
-      runtime: (await publicSupportAssistantConfig()),
+      settings: supportRuntimeSettings(saved),
+      runtime: await publicSupportAssistantConfig(),
     };
   });
 
@@ -3947,7 +3961,7 @@ export async function createCoordinator(
     let releaseGlobalRateLimit: (() => void) | null = null;
     activeSupportAssistantRequests += 1;
     try {
-      const settings = (await store.getSupportAssistantSettings());
+      const settings = supportRuntimeSettings(await store.getSupportAssistantSettings());
       if (!settings.enabled) {
         return reply.code(503).send({
           error: {
@@ -3962,7 +3976,9 @@ export async function createCoordinator(
         return reply.code(503).send({
           error: {
             code: "assistant_model_unavailable",
-            message: settings.modelId
+            message: supportOmniRoute
+              ? "The support assistant model is unavailable right now."
+              : settings.modelId
               ? `The configured network model ${settings.modelId} is not connected right now.`
               : "No real mycellios network model is available for support right now.",
           },
@@ -3989,7 +4005,7 @@ export async function createCoordinator(
         activationStatusMessageForModel,
         activationIncidentForModel,
       }, runtimeVersion, coordinatorBuildIdentity));
-      const parsed: ChatCompletionRequest = {
+      const parsed = {
         model: selectedModel,
         messages: buildSupportAssistantMessages(
           settings,
@@ -3997,14 +4013,16 @@ export async function createCoordinator(
             registeredNodes: snapshot.summary.registered,
             connectedNodes: snapshot.summary.connected,
             offeredMemoryGb: snapshot.summary.offeredVramMb / 1_024,
-            availableModels,
+            availableModels: supportOmniRoute ? await availableNetworkSupportModels() : availableModels,
             requestedModels: snapshot.requestedModels.map((model) => ({
               id: model.id,
               status: model.status,
             })),
           },
           body.messages,
-          { ...(body.page ? { page: body.page } : {}), ...(body.platform ? { platform: body.platform } : {}) },
+          supportOmniRoute
+            ? { provider: supportProvider }
+            : { ...(body.page ? { page: body.page } : {}), ...(body.platform ? { platform: body.platform } : {}) },
         ),
         stream: true,
         max_tokens: settings.maxOutputTokens,
@@ -4013,9 +4031,17 @@ export async function createCoordinator(
         workload_class: "interactive",
         session_id: `support-${body.session_id}`,
         deadline_ms: Math.min(config.requestTimeoutMs, 180_000),
-      };
+      } satisfies ChatCompletionRequest;
 
       (await apiAccess.assertSessionAccess(null, parsed.session_id));
+      if (supportOmniRoute) {
+        const apiKey = supportOmniRoute.apiKey;
+        if (!apiKey) return reply.code(503).send({
+          error: { code: "assistant_model_unavailable", message: "The support assistant model is unavailable right now." },
+        });
+        await streamOmniRouteSupport(reply, parsed, apiKey);
+        return;
+      }
       const supersededJobId = (await service.cancelMatchingActiveSession(parsed, parsed.session_id));
       if (supersededJobId) {
         await new Promise<void>((resolveDelay) => setTimeout(resolveDelay, 1_000));

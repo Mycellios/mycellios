@@ -16,6 +16,39 @@ npm run demo
 The application has its own [source checkout and build guide](https://github.com/Mycellios/agent).
 Commands below that use `src/agent` require a prepared integration checkout.
 
+## Coordinator support assistant
+
+The existing public support endpoints use the Mycellios network by default.
+For hosted activation, provision a dedicated OmniRoute bearer scoped to
+`antseed/free`. Confirm in OmniRoute that the alias serves only zero-cost
+AntSeed capacity and fails when that capacity is unavailable. The coordinator
+pins both the alias and HTTPS destination, while OmniRoute owns the alias's
+upstream routing policy.
+
+Inject the bearer as `MYCELLIOS_SUPPORT_ASSISTANT_OMNIROUTE_API_KEY` in the
+coordinator's secret environment, or mount it read-only and set
+`MYCELLIOS_SUPPORT_ASSISTANT_OMNIROUTE_API_KEY_FILE` to its path. Set
+`MYCELLIOS_SUPPORT_ASSISTANT_PROVIDER=omniroute` in the coordinator's runtime
+environment and roll out the reviewed coordinator image through Jarvis. The
+admin's existing enabled switch must be on. Its other support settings still
+apply. The previous native model selection stays stored for rollback.
+
+Check `GET /public/v1/assistant/config` for `provider: "omniroute"`,
+`selectedModel: "antseed/free"` and `available: true`. This reports configured
+admission and does not probe the gateway. Make one synthetic support chat
+request to `POST /public/v1/assistant/chat` and verify that it returns text,
+a terminal SSE event and the OmniRoute/model headers. Check the gateway's
+receipt reports only the free route and zero cost. Requests send support
+conversation text, configured instructions and public network context to
+OmniRoute. The raw page and platform metadata, browser session ID and the
+coordinator's inference conversation store stay outside this route.
+
+For rollback, remove the provider setting or set it to `mycellios-network`
+and restart the coordinator through the same release path. Remove the gateway
+secret if it is no longer needed. If the free provider is selected but its
+key is absent, support reports unavailable. A free-route failure ends the
+request with an assistant error. Neither case triggers a fallback.
+
 ## Private model reference
 
 Set `ARTIFICIAL_ANALYSIS_API_KEY` in the coordinator's secret environment to
