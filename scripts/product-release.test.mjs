@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { assertProductReleaseOnMain, canReplaceBlockedProductRelease, canReplaceDiscardedProductRelease, canReplaceFailedInstallerRelease, canReplaceUnbuiltProductRelease, canReplaceStalledProductRelease, canStartNextProductRelease, currentProductRelease, hostedBaseline, hostedReleaseVersion, isHostedOnlyChange, nextProductVersion, productReleaseAt, publicProductMatches, recoveryWebBaseline } from './product-release.mjs';
+import { assertProductReleaseOnMain, canReplaceBlockedProductRelease, canReplaceDiscardedProductRelease, canReplaceFailedInstallerRelease, canReplaceUnbuiltProductRelease, canReplaceStalledProductRelease, canStartNextProductRelease, currentProductRelease, hostedBaseline, hostedReleaseVersion, hostedCoordinatorModules, isHostedOnlyChange, nextProductVersion, productReleaseAt, publicProductMatches, recoveryWebBaseline } from './product-release.mjs';
 
 test('only a version increase opens a coordinated delivery', () => {
   assert.equal(nextProductVersion('0.60.0', '0.60.0'), '');
@@ -92,22 +92,29 @@ test('a later main commit only admits the original release while it carries that
   }
 });
 
-test('coordinator changes ship without waiting for installers', () => {
-  const coordinator = 'src/coordinator/server.ts';
+test('listed coordinator modules ship without waiting for installers', () => {
+  const retry = 'src/coordinator/activation-retry.ts';
   const contract = 'src/contracts/activation-incident.ts';
-  assert.equal(isHostedOnlyChange([coordinator, contract, 'tests/activation-incident.test.ts']), true);
-  assert.equal(isHostedOnlyChange([coordinator, 'src/contracts/control-api.ts']), false);
-  assert.equal(isHostedOnlyChange([coordinator, 'src/worker/loopback-connect.ts']), false);
+  assert.equal(isHostedOnlyChange([retry, contract, 'tests/activation-incident.test.ts']), true);
+  for (const path of [
+    'src/coordinator/server.ts', 'src/coordinator/worker-hub.ts', 'src/coordinator/worker-admission.ts',
+    'src/coordinator/node-runtime-update-routes.ts', 'src/coordinator/release-admission.ts',
+    'src/contracts/control-api.ts', 'src/worker/loopback-connect.ts',
+  ]) assert.equal(isHostedOnlyChange([retry, path]), false, path);
   assert.equal(isHostedOnlyChange(['tests/activation-incident.test.ts']), false);
 });
 
-test('installed clients never run coordinator code or the server-only contract', () => {
-  // src/program, src/benchlab and src/demo.ts are developer tools, not shipped clients.
-  const imports = spawnSync('git', ['grep', '-nE',
-    String.raw`^(import|export) [^t].*(/coordinator/|/activation-incident\.js)|^\} from "[^"]*(/coordinator/|/activation-incident\.js)`,
-    '--', 'src', ':!src/coordinator', ':!src/program', ':!src/benchlab', ':!src/demo.ts', ':!src/agent'],
-  { encoding: 'utf8' });
-  assert.equal(imports.status, 1, imports.stdout);
+test('only server code loads the hosted coordinator modules', () => {
+  const names = hostedCoordinatorModules.map(path => path.split('/').pop().replace('.ts', ''));
+  // Static, type and dynamic imports anywhere in the repository, including src/agent and clients.
+  const found = spawnSync('git', ['grep', '-nE',
+    `(from |import *\\(|require *\\(|^import )["'][^"']*/(${names.join('|')})(\\.js|\\.ts)?["']`,
+    '--', '.', ':!*.test.*', ':!*.md'], { encoding: 'utf8' });
+  const outside = found.stdout.split('\n').filter(line => line &&
+    !line.startsWith('src/coordinator/') && !line.startsWith('src/program/') &&
+    !/^src\/contracts\/[^:]+:\d+:import type /.test(line));
+  assert.deepEqual(outside, []);
+  assert.equal(found.status, 0, 'the guard must still see the coordinator imports');
 });
 
 test('hosted eligibility requires API or worker source and rejects other release inputs', () => {
@@ -137,8 +144,7 @@ test('hosted eligibility requires API or worker source and rejects other release
     'src/agent/packages/contracts/src/index.ts',
     'src/agent/package-lock.json',
     'src/contracts/marketing-pages.ts',
-    'src/coordinator/release-admission.ts',
-    'src/coordinator/node-auto-update.ts',
+    'src/coordinator/server.ts',
     'python/distributed_runtime/decision_graph.py',
     'landing/src/App.tsx',
     'scripts/product-changes.mjs',

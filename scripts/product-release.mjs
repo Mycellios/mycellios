@@ -71,13 +71,15 @@ function contains(ancestor, revision) {
   }
 }
 
-// These two coordinator files decide which installed releases are admitted or updated.
-const releaseGates = new Set(['src/coordinator/release-admission.ts', 'src/coordinator/node-auto-update.ts']);
+// Coordinator-side modules with no node protocol, registration, admission or update surface.
+// The rest of the coordinator talks to installed nodes, so it stays on the coordinated path.
+export const hostedCoordinatorModules = [
+  'src/coordinator/activation-retry.ts',
+  'src/coordinator/deployment-control-plane.ts',
+  'src/contracts/activation-incident.ts',
+];
 const serverSource = path => /^src\/agent\/apps\/(api|worker)\/src\/[A-Za-z0-9._/-]+$/.test(path) ||
-  path === 'src/agent/packages/adapters/src/executor.ts' ||
-  /^src\/coordinator\/[A-Za-z0-9._/-]+\.ts$/.test(path) && !releaseGates.has(path) ||
-  // The one shared contract that only the coordinator runs; other surfaces import its types.
-  path === 'src/contracts/activation-incident.ts';
+  path === 'src/agent/packages/adapters/src/executor.ts' || hostedCoordinatorModules.includes(path);
 
 // Exact files that may travel with a server change; none of them justifies a deploy on its own.
 const serverCompanions = new Set([
