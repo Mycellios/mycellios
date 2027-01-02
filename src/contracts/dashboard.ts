@@ -340,7 +340,7 @@ export interface DashboardSnapshot {
 export interface SupportAssistantPublicConfig {
   enabled: boolean;
   available: boolean;
-  provider: "mycellios-network";
+  provider: "mycellios-network" | "omniroute";
   configuredModel: string | null;
   selectedModel: string | null;
   availableModels: string[];
