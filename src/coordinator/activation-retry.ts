@@ -1,8 +1,13 @@
+// Keep a short retry window while executors reconnect after a restart.
+// Repeated outages still settle at one attempt every five minutes.
 export const DEFAULT_AUTOMATIC_ACTIVATION_RETRY_DELAYS_MS = [
   5_000,
   15_000,
   30_000,
-  120_000,
+  30_000,
+  45_000,
+  90_000,
+  180_000,
   300_000,
 ] as const;
 
