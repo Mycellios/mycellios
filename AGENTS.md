@@ -162,7 +162,7 @@ These rules apply to the complete repository.
 
 - The existing coordinator support assistant can opt into OmniRoute using
   `MYCELLIOS_SUPPORT_ASSISTANT_PROVIDER=omniroute`. Keep its dedicated
-  server key and fixed `antseed/free` route isolated from general chat,
+  server key, trusted HTTPS origin and fixed `antseed/free` route isolated from general chat,
   billing and the retired bot. Preserve admin controls, text-only SSE and
   the stored network model for rollback. Check `tests/support-assistant-api.test.ts`
   with a simulated provider. See docs/DEVELOPMENT.md for activation.

@@ -3856,7 +3856,7 @@ export async function createCoordinator(
     supportOmniRoute ? { ...settings, modelId: SUPPORT_OMNIROUTE_MODEL } : settings;
 
   const availableSupportAssistantModels = async (): Promise<string[]> => supportOmniRoute
-    ? supportOmniRoute.apiKey ? [SUPPORT_OMNIROUTE_MODEL] : []
+    ? supportOmniRoute.apiKey && supportOmniRoute.origin ? [SUPPORT_OMNIROUTE_MODEL] : []
     : availableNetworkSupportModels();
 
   const publicSupportAssistantConfig = async () => {
@@ -4035,11 +4035,11 @@ export async function createCoordinator(
 
       (await apiAccess.assertSessionAccess(null, parsed.session_id));
       if (supportOmniRoute) {
-        const apiKey = supportOmniRoute.apiKey;
-        if (!apiKey) return reply.code(503).send({
+        const { apiKey, origin } = supportOmniRoute;
+        if (!apiKey || !origin) return reply.code(503).send({
           error: { code: "assistant_model_unavailable", message: "The support assistant model is unavailable right now." },
         });
-        await streamOmniRouteSupport(reply, parsed, apiKey);
+        await streamOmniRouteSupport(reply, parsed, apiKey, origin);
         return;
       }
       const supersededJobId = (await service.cancelMatchingActiveSession(parsed, parsed.session_id));

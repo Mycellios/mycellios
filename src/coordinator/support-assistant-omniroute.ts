@@ -4,17 +4,16 @@ import { z } from "zod";
 import type { ChatCompletionRequest } from "../contracts/types.js";
 
 export const SUPPORT_OMNIROUTE_MODEL = "antseed/free";
-const COMPLETIONS_URL = "https://omniroute.nodecodex.io/v1/chat/completions";
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 const chunkSchema = z.object({
-  error: z.null().optional().optional(),
+  error: z.null().optional(),
   choices: z.array(z.object({
     index: z.literal(0),
     delta: z.object({
-      role: z.literal("assistant").optional(),
+      role: z.enum(["assistant", ""]).nullish(),
       content: z.string().nullish(),
-      tool_calls: z.array(z.never()).max(0).nullish().optional(),
-      function_call: z.null().optional().optional(),
+      tool_calls: z.array(z.never()).max(0).nullish(),
+      function_call: z.null().optional(),
     }),
     finish_reason: z.enum(["stop", "length"]).nullish(),
   })).max(1),
@@ -29,6 +28,7 @@ export async function streamOmniRouteSupport(
   reply: FastifyReply,
   request: ChatCompletionRequest & { session_id: string; deadline_ms: number },
   apiKey: string,
+  origin: string,
 ): Promise<void> {
   const stream = reply.raw;
   if (stream.destroyed) return;
@@ -72,7 +72,7 @@ export async function streamOmniRouteSupport(
   deadline.unref();
 
   try {
-    const response = await fetch(COMPLETIONS_URL, {
+    const response = await fetch(origin + "/v1/chat/completions", {
       method: "POST",
       headers: {
         authorization: `Bearer ${apiKey}`,

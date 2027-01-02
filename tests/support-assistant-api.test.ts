@@ -161,6 +161,7 @@ describe("network support assistant", () => {
 
   const omniRouteEnvironment = {
     MYCELLIOS_SUPPORT_ASSISTANT_PROVIDER: "omniroute",
+    MYCELLIOS_SUPPORT_ASSISTANT_OMNIROUTE_ORIGIN: "https://gateway.example.org",
     MYCELLIOS_SUPPORT_ASSISTANT_OMNIROUTE_API_KEY: "simulated-support-key",
   };
   const chat = {
@@ -176,7 +177,7 @@ describe("network support assistant", () => {
 
   it("accepts a long text stream with empty tool metadata", async () => {
     const coordinator = await start(omniRouteEnvironment);
-    const event = 'data: {"choices":[{"index":0,"delta":{"content":"hola ","tool_calls":null}}]}\n\n';
+    const event = 'data: {"choices":[{"index":0,"delta":{"role":null,"content":"hola ","tool_calls":null}}]}\n\n';
     const body = event.repeat(3600) +
       'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
     vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { headers: { "content-type": "text/event-stream" } })));
@@ -195,7 +196,7 @@ describe("network support assistant", () => {
       const events = [
         ': provider heartbeat\r\n\r\n',
         'data: {"model":"internal-provider-model","choices":[{"index":0,"delta":{"content":"Respuesta ","tool_calls":null,"function_call":null}}]}\r\n\r\n',
-        'data: {"choices":[{"index":0,"delta":{"content":"sintética.","tool_calls":[]},"finish_reason":"stop"}]}\n\n',
+        'data: {"choices":[{"index":0,"delta":{"role":"","content":"sintética.","tool_calls":[]},"finish_reason":"stop"}]}\n\n',
         'data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":4,"total_tokens":16}}\n\n',
         'data: [DONE]\n\n',
       ].join("");
@@ -233,7 +234,7 @@ describe("network support assistant", () => {
     expect(response.body).not.toContain("internal-provider-model");
     expect(fetchProvider).toHaveBeenCalledTimes(1);
     const [url, upstream] = fetchProvider.mock.calls[0]!;
-    expect(url).toBe("https://omniroute.nodecodex.io/v1/chat/completions");
+    expect(url).toBe("https://gateway.example.org/v1/chat/completions");
     expect(upstream).toMatchObject({
       method: "POST",
       redirect: "error",
@@ -290,8 +291,19 @@ describe("network support assistant", () => {
     expect(fetchProvider).not.toHaveBeenCalled();
   });
 
+  it.each(["", "http://gateway.example.org", "https://user@gateway.example.org", "https://gateway.example.org/path"])(
+    "keeps support offline with invalid origin %s", async (origin) => {
+      const coordinator = await start({ ...omniRouteEnvironment, MYCELLIOS_SUPPORT_ASSISTANT_OMNIROUTE_ORIGIN: origin });
+      const fetchProvider = vi.fn<typeof fetch>();
+      vi.stubGlobal("fetch", fetchProvider);
+      expect((await coordinator.app.inject("/public/v1/assistant/config")).json().available).toBe(false);
+      expect((await coordinator.app.inject(chat)).statusCode).toBe(503);
+      expect(fetchProvider).not.toHaveBeenCalled();
+    },
+  );
+
   it("reports unavailable with a missing OmniRoute key and never calls a fallback", async () => {
-    const coordinator = await start({ MYCELLIOS_SUPPORT_ASSISTANT_PROVIDER: "omniroute" });
+    const coordinator = await start({ ...omniRouteEnvironment, MYCELLIOS_SUPPORT_ASSISTANT_OMNIROUTE_API_KEY: "" });
     const fetchProvider = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", fetchProvider);
     const config = await coordinator.app.inject("/public/v1/assistant/config");

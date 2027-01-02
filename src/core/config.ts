@@ -19,7 +19,7 @@ export interface CoordinatorConfig {
   networkToken?: string | undefined;
   internalToken?: string | undefined;
   modelAdminToken?: string | undefined;
-  supportAssistantOmniRoute?: { apiKey: string | undefined } | undefined;
+  supportAssistantOmniRoute?: { origin: string | undefined; apiKey: string | undefined } | undefined;
   mobileJoinToken?: string | undefined;
   mobileAssetsPath?: string | undefined;
   landingAssetsPath?: string | undefined;
@@ -172,6 +172,10 @@ export function loadCoordinatorConfig(
   if (supportAssistantProvider && supportAssistantProvider !== "mycellios-network" && supportAssistantProvider !== "omniroute") {
     throw new Error("Invalid MYCELLIOS_SUPPORT_ASSISTANT_PROVIDER.");
   }
+  const supportOrigin = environment.MYCELLIOS_SUPPORT_ASSISTANT_OMNIROUTE_ORIGIN?.trim();
+  const supportUrl = supportAssistantProvider === "omniroute" && supportOrigin
+    ? URL.parse(supportOrigin)
+    : null;
   const mobileAssetsPath = environment.MYCELLIOS_MOBILE_DIST?.trim();
   const landingAssetsPath = environment.MYCELLIOS_LANDING_DIST?.trim();
   const nodeUpdatesPath = environment.MYCELLIOS_NODE_UPDATES_DIST?.trim();
@@ -385,6 +389,9 @@ export function loadCoordinatorConfig(
     ...(modelAdminToken ? { modelAdminToken } : {}),
     ...(supportAssistantProvider === "omniroute" ? {
       supportAssistantOmniRoute: {
+        origin: supportUrl?.protocol === "https:" && supportUrl.origin === supportOrigin
+          ? supportUrl.origin
+          : undefined,
         apiKey: loadSecret(
           environment.MYCELLIOS_SUPPORT_ASSISTANT_OMNIROUTE_API_KEY,
           environment.MYCELLIOS_SUPPORT_ASSISTANT_OMNIROUTE_API_KEY_FILE,

@@ -22,8 +22,10 @@ The existing public support endpoints use the Mycellios network by default.
 For hosted activation, provision a dedicated OmniRoute bearer scoped to
 `antseed/free`. Confirm in OmniRoute that the alias serves only zero-cost
 AntSeed capacity and fails when that capacity is unavailable. The coordinator
-pins both the alias and HTTPS destination, while OmniRoute owns the alias's
-upstream routing policy.
+pins the alias. Set `MYCELLIOS_SUPPORT_ASSISTANT_OMNIROUTE_ORIGIN` to the
+trusted gateway's canonical HTTPS origin without a trailing slash, path or
+credentials. Only the server sets this origin. A missing or invalid origin
+leaves support unavailable. Redirects are rejected.
 
 Inject the bearer as `MYCELLIOS_SUPPORT_ASSISTANT_OMNIROUTE_API_KEY` in the
 coordinator's secret environment, or mount it read-only and set
