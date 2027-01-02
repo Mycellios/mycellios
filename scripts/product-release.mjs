@@ -81,8 +81,11 @@ export const hostedCoordinatorModules = [
 const serverSource = path => /^src\/agent\/apps\/(api|worker)\/src\/[A-Za-z0-9._/-]+$/.test(path) ||
   path === 'src/agent/packages/adapters/src/executor.ts' || hostedCoordinatorModules.includes(path);
 
+const compatibilityFile = 'config/hosted-compatibility.json';
+
 // Exact files that may travel with a server change; none of them justifies a deploy on its own.
 const serverCompanions = new Set([
+  compatibilityFile,
   'AGENTS.md', 'src/agent/AGENTS.md', 'specs/coordinated-product-release/spec.md',
   'scripts/product-release.mjs', 'scripts/product-release.test.mjs', 'scripts/agent-source.test.mjs',
 ]);
@@ -98,13 +101,39 @@ function changedPaths(base, revision) {
   return productChanges(process.cwd(), base, revision, { includeMetadata: false });
 }
 
-// Hosting may be ahead of the version commit only if its exact protected-main revision
-// kept the same product version and the entire delta was confined to the server.
+// A compatibility review covers an immutable range on main, never a path forever.
+// Keep native packaging, migrations, dependencies and node protocols coordinated.
+const reviewable = path => /^src\/agent\/(apps\/web\/src|packages\/(adapters|contracts)\/src)\/[A-Za-z0-9._/-]+\.(ts|tsx|po)$/.test(path) ||
+  path === 'src/agent/scripts/review-ai-reports.sql';
+
+function compatibleDelivery(base, revision) {
+  const paths = changedPaths(base, revision);
+  if (isHostedOnlyChange(paths)) return true;
+  if (!paths.some(serverSource) || !paths.includes(compatibilityFile) ||
+    !paths.every(path => serverSource(path) || accompaniesServer(path) || reviewable(path))) return false;
+  if (!git('ls-tree', revision, '--', compatibilityFile)) return false;
+  let review;
+  try {
+    review = JSON.parse(git('show', revision + ':' + compatibilityFile));
+  } catch {
+    return false;
+  }
+  const extra = paths.filter(path => !serverSource(path) && !accompaniesServer(path));
+  if (!Array.isArray(review?.files) || review.files.length !== extra.length ||
+    !extra.every(path => review.files.includes(path))) return false;
+  if (review.base !== base || typeof review.reason !== 'string' || !review.reason.trim() ||
+    !shaPattern.test(review.through) || !contains(base, review.through) ||
+    !contains(review.through, revision) || review.through === revision) return false;
+  // Even a second edit to an already reviewed client file needs a fresh review.
+  return changedPaths(review.through, revision).every(path => serverSource(path) || accompaniesServer(path));
+}
+
+// Read the review from the revision being checked, including during recovery.
 export function hostedBaseline(publicState, release, main) {
   const revision = publicState.agent?.revision;
   if (revision === release.revision) return release;
   if (!contains(release.revision, revision) || !contains(revision, main)) return release;
-  if (versionAt(revision) !== release.version || !isHostedOnlyChange(changedPaths(release.revision, revision))) return release;
+  if (versionAt(revision) !== release.version || !compatibleDelivery(release.revision, revision)) return release;
   return { ...release, revision, productRevision: release.revision };
 }
 
@@ -423,7 +452,7 @@ function hostedCandidate(revision, main) {
   if (!contains(revision, main) || productReleaseAt(revision)) return null;
   const release = currentProductRelease(main);
   if (versionAt(revision) !== release.version || !contains(release.revision, revision) ||
-    !isHostedOnlyChange(changedPaths(release.revision, revision))) return null;
+    !compatibleDelivery(release.revision, revision)) return null;
   return release;
 }
 

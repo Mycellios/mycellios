@@ -1,0 +1,17 @@
+{
+  "base": "8d668d78786d6d593a4f3cb5d83a847be5f111c3",
+  "through": "644364acec71c3e2dadb4f7bbfa3bc7dc4f95ac4",
+  "reason": "NOD-13432: additive reporting RPC and event, Android-only menu, offline review query and optional Desktop brand bridge with executeTool fallback.",
+  "files": [
+    "src/agent/apps/web/src/locales/es/messages.po",
+    "src/agent/apps/web/src/pages/shell/message-hover-actions.tsx",
+    "src/agent/apps/web/src/pages/shell/message-view.test.tsx",
+    "src/agent/packages/adapters/src/brand-image.ts",
+    "src/agent/packages/adapters/src/desktop-agent-host.ts",
+    "src/agent/packages/adapters/src/desktop-agent-runtime.ts",
+    "src/agent/packages/adapters/src/pi-usage.ts",
+    "src/agent/packages/contracts/src/rpc.ts",
+    "src/agent/packages/contracts/src/security-events.ts",
+    "src/agent/scripts/review-ai-reports.sql"
+  ]
+}

@@ -70,6 +70,28 @@ contracts other than the listed one, dependencies, migrations and workflow chang
 path. Only the accompanying files explicitly listed in `isHostedOnlyChange`
 may travel with server changes. They cannot trigger a hosted release by themselves.
 
+### Compatible changes shared with clients
+
+For a backwards-compatible API change that also touches client code, first
+integrate the reviewed change on main. In a follow-up PR, record the full
+Engine commit that introduced the current version as `base` and the last
+reviewed main commit as `through` in `config/hosted-compatibility.json`.
+List exactly the additional paths from the cumulative product diff in `files`
+and document the compatibility evidence in `reason`. Check existing clients,
+the new client with the serving API, and rollback. Only web source, adapter and
+contract source, and the offline report query are eligible for this review.
+Changes to the installed node protocol, packaging, migrations or dependencies
+must wait for the coordinated release. Do not add new path classes for convenience.
+
+Admission reads the record from the candidate commit. After the reviewed
+range, only normal server changes and their companions are allowed. A new
+client edit, including to an already listed file, requires a fresh review.
+A version bump expires the record. Recovery reads the serving commit's own
+record. The normal next-version check still sees the mixed diff and consumes
+the waiting native notes once the installer catalog is ready.
+
+### Hosted verification
+
 The hosted job builds revision-pinned images alongside CI. Before requesting
 Jarvis promotion it checks the exact CI summary, protected history and a healthy
 Agent and coordinator serving the same revision of the current version. That
