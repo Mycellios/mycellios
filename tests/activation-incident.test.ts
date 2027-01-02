@@ -15,6 +15,14 @@ describe("activation incident classification", () => {
       expect(activationFailureIsTransient("launch_process_exited:tail:code=2")).toBe(false);
       expect(activationFailureIsTransient(formatExhaustedActivationFailure(5, "1.0.0", message))).toBe(false);
     });
+  it.each(["fetch failed", "Distributed activation failed after stage readiness: fetch failed",
+    "runtime_stream_connect_timeout:57099", "runtime_stream_destination_disconnected",
+    "runtime_stream_transport_disconnected", "runtime_stream_recovery_timeout"])("keeps retrying after a network interruption (%s)", message => {
+    expect(activationFailureIsTransient(message)).toBe(true);
+    expect(activationFailureIsTransient(`launch_process_exited:tail:code=2: ${message}`)).toBe(false);
+    expect(activationFailureIsTransient(`unsupported_model: ${message}`)).toBe(false);
+    expect(activationFailureIsTransient(`artifact_hash_mismatch: ${message}`)).toBe(false);
+  });
   it("replans a rejected initial runtime topology within the existing retry bound", () => {
     const message = "no_feasible_runtime_pipeline";
     expect(classifyActivationIncident({ message, maximumAttempts: 5, nextRetryAt: 1000 })).toMatchObject({

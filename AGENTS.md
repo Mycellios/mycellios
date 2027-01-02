@@ -356,7 +356,7 @@ These rules apply to the complete repository.
   publication. Start public readiness checks after Jarvis reports the exact
   revision deployed, allowing time for a full restore. Installer verification
   continues in parallel and still gates release notes and the next version.
-  Hosted Agent API, worker and server executor changes can ship at the current
+  Hosted Agent API, worker, server executor and `hostedCoordinatorModules` changes can ship at the current
   product version while installers are pending. Check the complete product diff
   against isHostedOnlyChange in scripts/product-release.mjs. Keep the adapter
   allowlist narrow because Desktop imports other adapters. Require exact CI,
