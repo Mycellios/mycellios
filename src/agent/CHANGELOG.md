@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.177.1] - 2027-01-02
+
+### Fixed
+
+- Stop Centinela from failing a healthy Ataula API review in PRE by asking for database or authorship proof that the review evidence does not include. Missing or broken checks still fail.
+- “If I’m needed” now includes failed work, including routines that lost a connection.
+  Scheduled checks can keep an all-clear in chat and send informational updates quietly.
+  Unanswered questions and approvals get one grouped reminder after two hours.
+- A model no longer stays stopped when a network connection fails while devices reconnect after a restart; Mycellios keeps retrying and brings it back on its own.
+- Micos with a vision model can now inspect PNG logos and resources from connected brand libraries when they run on the server. Before, the image was cut off as text. Micos running on your PC still receive only the image details.
+
 ## [0.177.0] - 2027-01-02
 
 ### Changed
