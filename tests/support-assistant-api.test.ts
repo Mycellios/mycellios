@@ -174,6 +174,17 @@ describe("network support assistant", () => {
     },
   } as const;
 
+  it("accepts a long text stream with empty tool metadata", async () => {
+    const coordinator = await start(omniRouteEnvironment);
+    const event = 'data: {"choices":[{"index":0,"delta":{"content":"hola ","tool_calls":null}}]}\n\n';
+    const body = event.repeat(3600) +
+      'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { headers: { "content-type": "text/event-stream" } })));
+    const response = await coordinator.app.inject(chat);
+    expect(response.body).toContain('"finish_reason":"stop"');
+    expect(response.body).not.toContain("assistant_model_unavailable");
+  });
+
   it("streams text through the pinned OmniRoute alias without native capacity", async () => {
     const coordinator = await start(omniRouteEnvironment);
     await coordinator.store.saveSupportAssistantSettings({
@@ -183,8 +194,8 @@ describe("network support assistant", () => {
     const fetchProvider = vi.fn<typeof fetch>().mockImplementation(async () => {
       const events = [
         ': provider heartbeat\r\n\r\n',
-        'data: {"model":"internal-provider-model","choices":[{"index":0,"delta":{"content":"Respuesta "}}]}\r\n\r\n',
-        'data: {"choices":[{"index":0,"delta":{"content":"sintética."},"finish_reason":"stop"}]}\n\n',
+        'data: {"model":"internal-provider-model","choices":[{"index":0,"delta":{"content":"Respuesta ","tool_calls":null,"function_call":null}}]}\r\n\r\n',
+        'data: {"choices":[{"index":0,"delta":{"content":"sintética.","tool_calls":[]},"finish_reason":"stop"}]}\n\n',
         'data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":4,"total_tokens":16}}\n\n',
         'data: [DONE]\n\n',
       ].join("");

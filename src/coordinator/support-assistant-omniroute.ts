@@ -5,16 +5,16 @@ import type { ChatCompletionRequest } from "../contracts/types.js";
 
 export const SUPPORT_OMNIROUTE_MODEL = "antseed/free";
 const COMPLETIONS_URL = "https://omniroute.nodecodex.io/v1/chat/completions";
-const MAX_RESPONSE_BYTES = 256 * 1024;
+const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 const chunkSchema = z.object({
-  error: z.undefined().optional(),
+  error: z.null().optional().optional(),
   choices: z.array(z.object({
     index: z.literal(0),
     delta: z.object({
       role: z.literal("assistant").optional(),
       content: z.string().nullish(),
-      tool_calls: z.undefined().optional(),
-      function_call: z.undefined().optional(),
+      tool_calls: z.array(z.never()).max(0).nullish().optional(),
+      function_call: z.null().optional().optional(),
     }),
     finish_reason: z.enum(["stop", "length"]).nullish(),
   })).max(1),
