@@ -11,6 +11,19 @@ import type { AutoDistributionConfig } from "../src/distribution/auto-distribute
 import type { StoredRequestedModel } from "../src/storage/store.js";
 
 describe("automatic model activation manager", () => {
+  it("does not spend single-node retries while runtime measurements are pending", async () => {
+    let pending = true;
+    const manager = new DynamicModelActivationManager({
+      snapshot: () => ({ capacityNodes: [], config: null, ...(pending ? { pendingEvidence: "Measuring runtime" } : {}) }),
+      resolveManagedAgent: () => undefined,
+    });
+    const model = { ...requestedModel(), minimumNodes: 1 };
+    expect(await manager.readyToClaim(model)).toBe(false);
+    pending = false;
+    expect(await manager.readyToClaim(model)).toBe(true);
+    await manager.close();
+  });
+
   it("rejects activation while shutdown drains and after it has completed", async () => {
     let launches = 0;
     let finishDrain!: () => void;

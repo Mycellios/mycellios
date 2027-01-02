@@ -208,7 +208,7 @@ export function buildConnectedExecutorActivationSnapshot(
   const profiledNodeIds = new Set(
     profiledExecutors.map(({ executor }) => executor.nodeId),
   );
-  const awaitingRuntime = llamaCpp ? {
+  const awaitingRuntime = llamaCpp || (minimumStages === 1 && executors.length > 0) ? {
     pendingEvidence: "Waiting for verified runtime measurements from the connected nodes.",
   } : {};
   const awaitingLinks = llamaCpp ? {

@@ -854,6 +854,8 @@ These rules apply to the complete repository.
 - The model request API and Models panel default to one eligible node. Keep
   explicit higher minima and verify both single-node fit and multi-node splits
   with requested-model-api and auto-distribute tests.
+  Preserve the single-use preparation and fresh measurements described in
+  `specs/single-stage-recovery/spec.md`.
 
 - Keep the private three-node Salad profile separate from the public catalog.
   Budget RAM and VRAM per host. Image and video share a single GPU lock,

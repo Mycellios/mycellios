@@ -18,6 +18,19 @@ import {
 import { Scheduler } from "../src/scheduler/scheduler.js";
 
 describe("coordinator evidence authority", () => {
+  it.each([["smollm2-135m-instruct", 1, 16], ["smollm2-135m-instruct", 2, 64], ["other", 1, 64]] as const)(
+    "measures all samples for %s with %i stages", async (model, stageCount, maxOutputTokens) => {
+      const worker = storedWorker(pipelineCapabilities());
+      Object.assign(worker.capabilities.deployments[0]!, { model, internalPipeline: {
+        stageCount, boundaries: stageCount === 1 ? [0, 30] : [0, 15, 30],
+      } });
+      const { hub, socket, state } = await harness(worker);
+      await issueChallenges(hub, state, worker.capabilities);
+      expect(socket.sent.find(m => m.type === "evidence.challenge")?.payload)
+        .toMatchObject({ model, maxOutputTokens, warmupSamples: 1, samples: 3 });
+    },
+  );
+
   it("requires the exact measured cell and counts its per-node reserves only once", async () => {
     const worker = storedWorker(pipelineCapabilities());
     worker.identityKind = "cell";

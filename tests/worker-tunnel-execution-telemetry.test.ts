@@ -48,6 +48,39 @@ class FakeWorkerHub extends EventEmitter {
 }
 
 describe("worker tunnel execution telemetry", () => {
+  it.each(["immediate", "disconnect", "expired", "changed", "generation", "multi", "gguf", "aborted"])(
+    "bounds single-stage handoff: %s", async mode => {
+      const hub = new FakeWorkerHub();
+      const process = { processId: "root", kind: "root-engine", anchor: { memberId: "node" } };
+      const description = {
+        launchId: "launch", pipelineId: "pipeline", deploymentGeneration: 1,
+        configuration: mode === "gguf" ? { nativeGgufSource: {} } : {},
+        launchOrder: mode === "multi" ? [process, { ...process, processId: "peer" }] : [process],
+      } as unknown as PythonPipelineLaunchDescription;
+      const request = { launchId: "launch", pipelineId: "pipeline", deploymentGeneration: 1,
+        nodeId: "node", process: structuredClone(process) } as unknown as LaunchAgentStartRequest;
+      const agent = new WorkerTunnelLaunchAgent(hub as unknown as WorkerHub, "worker", "node", description);
+      const clock = vi.spyOn(performance, "now").mockReturnValue(100);
+      const controller = new AbortController();
+      try {
+        await agent.prepareRuntime(description, "node", undefined, controller.signal);
+        if (mode === "disconnect") hub.emit("disconnect", "worker");
+        if (mode === "expired") clock.mockReturnValue(1_101);
+        if (mode === "changed") request.process.processId = "other";
+        if (mode === "generation") request.deploymentGeneration++;
+        if (mode === "aborted") controller.abort();
+        await (await agent.start(request, new AbortController().signal)).ready;
+        expect(hub.sent.map(x => x.type)).toEqual(mode === "immediate"
+          ? ["runtime.prepare", "runtime.start"] : ["runtime.prepare", "runtime.prepare", "runtime.start"]);
+        await (await agent.start({ ...request, launchId: "next" }, new AbortController().signal)).ready;
+        expect(hub.sent.slice(-2).map(x => x.type)).toEqual(["runtime.prepare", "runtime.start"]);
+      } finally {
+        clock.mockRestore();
+        await agent.close();
+      }
+    },
+  );
+
   it("does not launch after cancellation while re-preparing before a start", async () => {
     const hub = new FakeWorkerHub();
     const agent = new WorkerTunnelLaunchAgent(hub as unknown as WorkerHub, "worker", "node", {} as PythonPipelineLaunchDescription);

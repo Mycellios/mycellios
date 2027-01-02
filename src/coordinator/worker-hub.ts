@@ -1187,7 +1187,11 @@ export class WorkerHub extends EventEmitter<HubEvents> {
       activationId: deployment.activationId!,
       prompt: DEPLOYMENT_CANARY_CHALLENGE_PROMPT,
       promptDigest: sha256Text(DEPLOYMENT_CANARY_CHALLENGE_PROMPT),
-      maxOutputTokens: DEPLOYMENT_CANARY_CHALLENGE_MAX_OUTPUT_TOKENS,
+      // Match the short activation probe on the small single-stage pipeline.
+      // Keep the warmup, independent samples and whole-replica reference intact.
+      maxOutputTokens: deployment.adapter === "mycellios-pipeline"
+        && deployment.internalPipeline?.stageCount === 1 && deployment.model === "smollm2-135m-instruct"
+        ? 16 : DEPLOYMENT_CANARY_CHALLENGE_MAX_OUTPUT_TOKENS,
       warmupSamples: DEPLOYMENT_CANARY_CHALLENGE_WARMUPS,
       samples: DEPLOYMENT_CANARY_CHALLENGE_SAMPLES,
     } satisfies DeploymentCanaryChallenge;

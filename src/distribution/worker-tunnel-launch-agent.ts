@@ -39,7 +39,7 @@ export class WorkerTunnelLaunchAgent implements LaunchAgent {
   readonly id: string;
   private readonly pending = new Map<string, PendingStart>();
   private readonly preparations = new Map<string, Deferred<void>>();
-  private prepared = false;
+  private handoff: { expiresAt: number; signal: AbortSignal; request: string } | undefined;
   private closed = false;
   private connectionGeneration = 0;
   private readonly preparationListeners = new Set<
@@ -58,7 +58,7 @@ export class WorkerTunnelLaunchAgent implements LaunchAgent {
     }
     this.preparations.clear();
     this.pending.clear();
-    this.prepared = false;
+    this.handoff = undefined;
   };
 
   constructor(
@@ -78,14 +78,14 @@ export class WorkerTunnelLaunchAgent implements LaunchAgent {
     if (this.closed) throw new Error(`worker_tunnel_closed:${this.workerId}`);
     if (request.nodeId !== this.nodeId) throw new Error("worker_tunnel_launch_node_mismatch");
     const generation = this.connectionGeneration;
-    // A worker can restart or reset its process while another stage is still
-    // loading, which drops its prepared formation even though this agent saw a
-    // successful preparation. Re-preparing is cheap (artifacts are cached) and
-    // idempotent, so refresh it immediately before every start and never rely on
-    // an authorization that may already be stale. prepare() still dedupes an
-    // in-flight request with the same request id.
-    this.prepared = false;
-    await this.prepare(signal);
+    // Consume only the immediate handoff from a single-process preflight.
+    // The worker still checks its live formation and exact process on runtime.start.
+    const handoff = this.handoff;
+    this.handoff = undefined;
+    if (!handoff || handoff.signal.aborted || performance.now() >= handoff.expiresAt
+      || startIdentity(request) !== handoff.request) {
+      await this.prepare(signal);
+    }
     if (signal.aborted) throw abortError(signal);
     if (this.closed) throw new Error(`worker_tunnel_closed:${this.workerId}`);
     if (generation !== this.connectionGeneration) throw new Error(`distributed_worker_disconnected:${this.workerId}`);
@@ -131,7 +131,17 @@ export class WorkerTunnelLaunchAgent implements LaunchAgent {
     await this.prepare(signal);
     if (signal.aborted) throw abortError(signal);
     if (this.closed || generation !== this.connectionGeneration) throw new Error(`distributed_worker_disconnected:${this.workerId}`);
-    return structuredClone(this.description.launchOrder.filter(process => process.anchor.memberId === nodeId));
+    const assigned = this.description.launchOrder.filter(process => process.anchor.memberId === nodeId);
+    const root = assigned[0];
+    if (description.launchOrder.length === 1 && root?.kind === "root-engine"
+      && !description.configuration?.nativeGgufSource) {
+      this.handoff = {
+        expiresAt: performance.now() + 1_000, signal,
+        request: startIdentity({ launchId: description.launchId, pipelineId: description.pipelineId,
+          deploymentGeneration: description.deploymentGeneration, nodeId, process: root }),
+      };
+    }
+    return structuredClone(assigned);
   }
 
   async createRuntimeProxy(targetPort: number): Promise<RuntimeProxyHandle> {
@@ -166,15 +176,14 @@ export class WorkerTunnelLaunchAgent implements LaunchAgent {
     this.preparations.clear();
     this.preparationListeners.clear();
     this.pending.clear();
-    this.prepared = false;
+    this.handoff = undefined;
     const proxies = [...this.runtimeProxies];
     this.runtimeProxies.clear();
     await Promise.all(proxies.map((proxy) => proxy.close().catch(() => undefined)));
   }
 
   private async prepare(signal: AbortSignal): Promise<void> {
-    if (this.prepared) return;
-    const generation = this.connectionGeneration;
+    this.handoff = undefined;
     const requestId = `prepare-${shortHash(JSON.stringify(this.description))}`;
     let preparation = this.preparations.get(requestId);
     if (!preparation) {
@@ -186,8 +195,6 @@ export class WorkerTunnelLaunchAgent implements LaunchAgent {
       }
     }
     await withTimeoutAndSignal(preparation.promise, this.timeoutMs, signal, "worker_tunnel_prepare_timeout");
-    if (this.closed || generation !== this.connectionGeneration) return;
-    this.prepared = true;
   }
 
   private stop(requestId: string, reason: string, start = this.pending.get(requestId)): Promise<void> {
@@ -296,6 +303,10 @@ export class WorkerTunnelLaunchAgent implements LaunchAgent {
       start.exited.resolve(exit);
     }
   }
+}
+
+function startIdentity(request: LaunchAgentStartRequest): string {
+  return JSON.stringify([request.launchId, request.pipelineId, request.deploymentGeneration, request.nodeId, request.process]);
 }
 
 function requestIdentity(request: LaunchAgentStartRequest): string {

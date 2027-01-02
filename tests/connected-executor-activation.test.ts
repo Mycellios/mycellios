@@ -30,6 +30,18 @@ describe("connected executor activation", () => {
       { on: () => undefined } as never, "node-b", { launchOrder: [] } as never)).toBeUndefined();
   });
 
+  it("waits for a connected single executor to finish measurement", () => {
+    const single = baseConfig();
+    single.distribution.minimumStages = 1;
+    const node = worker("a", "node-a", "node-a.relay", 9850, 4096, 3500, 10);
+    delete node.capabilities.distributedExecutor!.performanceEvidence;
+    const snapshot = (online: boolean) => buildConnectedExecutorActivationSnapshot(
+      single, [node], new Set(online ? [node.id] : []),
+    );
+    expect(snapshot(true).pendingEvidence).toContain("runtime");
+    expect(snapshot(false).pendingEvidence).toBeUndefined();
+  });
+
   it("cannot plan above today's free offer even when the nominal device is larger", () => {
     const first = worker("a", "node-a", "node-a.relay", 9850, 8192, 1024, 10);
     const second = worker("b", "node-b", "node-b.relay", 9850, 4096, 3500, 10);
