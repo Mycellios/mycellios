@@ -928,3 +928,10 @@ test('Salad pairing changes exercise both sides without admitting untested nativ
     }
   }
 });
+
+test('the mobile store test needs its prepared package and is only syntax checked', () => {
+  const file = 'src/agent/infra/store/store.test.mjs';
+  const args = planChecks([file]).map(command => command.args.join(' '));
+  assert(args.some(line => line.includes('--check') && line.includes(file)));
+  assert(!args.some(line => line.includes('--test') && line.includes('infra/store')));
+});
