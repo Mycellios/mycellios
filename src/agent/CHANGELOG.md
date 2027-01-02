@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.179.0] - 2027-01-02
+
+### Added
+
+- Android users can report offensive AI replies from the message menu and receive a reference without copying the conversation.
+
+### Fixed
+
+- Models retry sooner while nodes reconnect after a server restart.
+- Micos using Pi with a vision model on an updated Desktop can now inspect PNGs from connected brand libraries. The chat history keeps only the image details.
+- Single-node models can start sooner after reconnecting. SmolLM2 135M now generates shorter test responses before publication.
+
 ## [0.178.0] - 2027-01-02
 
 ### Changed
