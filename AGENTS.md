@@ -362,7 +362,10 @@ These rules apply to the complete repository.
   allowlist narrow because Desktop imports other adapters. Require exact CI,
   images, Jarvis and matching Agent/coordinator readiness without querying the
   Desktop catalog for hosted admission or verification. Keep the catalog gate
-  for the next product version. Mixed changes stay coordinated. Verify with
+  for the next product version. Mixed changes stay coordinated unless a reviewed
+  config/hosted-compatibility.json pins the exact version base, integrated range
+  and compatible client files. See specs/coordinated-product-release/spec.md.
+  Never use that review to suppress native release notes. Verify with
   node --test scripts/product-release.test.mjs scripts/agent-source.test.mjs
   scripts/ci-fast-delivery.test.mjs.
   Agent `/agent/ready` includes the packaged version for those
