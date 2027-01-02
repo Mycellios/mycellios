@@ -5,8 +5,20 @@ import {
   classifyActivationIncident,
   formatExhaustedActivationFailure,
 } from "../src/contracts/activation-incident.js";
+import { nextAutomaticActivationRetry } from "../src/coordinator/activation-retry.js";
 
 describe("activation incident classification", () => {
+  it("keeps the first network retry short after four executor misses, then backs off", () => {
+    const missing = "distributed_activation_requires_verified_executors:1";
+    const errors = [missing, missing, missing, missing, "fetch failed"];
+    const waits = errors.map((error, count) => nextAutomaticActivationRetry(count, error, 0)?.nextAttemptAt);
+    expect(waits).toEqual([5_000, 15_000, 30_000, 30_000, 45_000]);
+    expect(nextAutomaticActivationRetry(5, missing, 0)?.nextAttemptAt).toBe(90_000);
+    expect(nextAutomaticActivationRetry(6, missing, 0)?.nextAttemptAt).toBe(180_000);
+    for (const count of [7, 8, 500]) {
+      expect(nextAutomaticActivationRetry(count, missing, 0)?.nextAttemptAt).toBe(300_000);
+    }
+  });
   it.each(["direct_route_lifetime_exceeded", "direct_session_lifetime_exceeded", "direct_session_byte_limit_exceeded",
     "route_reservation_heartbeat_rejected", "distributed_activation_requires_verified_executors:4",
     "coordinator_worker_stopped", "coordinator_cell_verification_timeout", "coordinator_cell_memory_exhausted"])(
