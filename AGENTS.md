@@ -851,6 +851,10 @@ These rules apply to the complete repository.
 
 ## Execution route admission
 
+- The model request API and Models panel default to one eligible node. Keep
+  explicit higher minima and verify both single-node fit and multi-node splits
+  with requested-model-api and auto-distribute tests.
+
 - An explicit per-model deadline can extend the 120-second first-token cap for
   internal pipelines with at least 1,024 estimated input tokens, up to half the
   remaining request time. Keep other routes and shorter prompts on their existing

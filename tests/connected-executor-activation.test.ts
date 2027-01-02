@@ -310,6 +310,14 @@ describe("connected executor activation", () => {
         ...measuredLinks("first", "last", at + 5), ...measuredLinks("first", "replacement", measured),
         ...measuredLinks("last", "replacement", measured),
       ], authority, {}, { totalLayers, requiredVramMiB });
+    const adaptive = (layers: number, memory: number, links: ReturnType<typeof measuredLinks> = []) =>
+      buildConnectedExecutorActivationSnapshot({
+        ...config, distribution: { ...config.distribution, minimumStages: 1 },
+      }, all, new Set(all.map(w => w.id)), links, authority, {}, { totalLayers: layers, requiredVramMiB: memory });
+    expect(adaptive(32, 3_500).config).not.toBeNull();
+    expect(adaptive(33, 3_500).pendingEvidence).toContain("return path");
+    expect(adaptive(32, 3_501).pendingEvidence).toContain("return path");
+    expect(adaptive(64, 7_000, measuredLinks("first", "last", at + 5)).config).not.toBeNull();
     expect(plan(64, 7_000).config?.nodes).toHaveLength(2);
     all[0]!.reliability = 0.81;
     expect(plan(64, 7_000).config?.nodes).toHaveLength(3);

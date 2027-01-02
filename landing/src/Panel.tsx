@@ -2265,7 +2265,7 @@ export function Models({ snapshot, onSearch, onRequest, onRemove, adminToken: in
   const [modelId, setModelId] = useState("");
   const [revision, setRevision] = useState("");
   const [contextTokens, setContextTokens] = useState(4096);
-  const [minimumNodes, setMinimumNodes] = useState(2);
+  const [minimumNodes, setMinimumNodes] = useState(1);
   const [autoActivate, setAutoActivate] = useState(true);
   const [adminToken, setAdminToken] = useState(initialAdminToken);
   const [busy, setBusy] = useState(false);
