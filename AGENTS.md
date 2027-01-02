@@ -851,6 +851,11 @@ These rules apply to the complete repository.
 
 ## Execution route admission
 
+- Keep the private three-node Salad profile separate from the public catalog.
+  Budget RAM and VRAM per host. Image and video share a single GPU lock,
+  including the reference image for video. Keep the v16 media manifest,
+  phase transitions and job identity intact. See deploy/muse-router/README.md.
+
 - An explicit per-model deadline can extend the 120-second first-token cap for
   internal pipelines with at least 1,024 estimated input tokens, up to half the
   remaining request time. Keep other routes and shorter prompts on their existing

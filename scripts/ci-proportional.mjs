@@ -106,7 +106,9 @@ const preIdentityFiles = new Set(['src/agent/scripts/qa_pre_identity.py', preIde
 const preOwnerLauncher = new Set([
   'src/agent/scripts/qa_pre_owner_launcher.py', 'src/agent/scripts/qa_pre_owner_launcher_test.py',
 ]);
-export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && f !== mediaWorker && !museRouterPython.has(f) && !museMediaPython.has(f) && !antseedWhisperPython.has(f) && !preOwnerLauncher.has(f) && !preIdentityFiles.has(f) && !antseedKittenPython.has(f) && !transcriptionPython.has(f) && !turboFiles.has(f) && !saladPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !ggufStagePython.has(f) && !kokoroPython.has(f) && !checkpointControlPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
+// The operator CLI for the private Salad nodes: stdlib only, tested against loopback fakes.
+const saladDispatchPython = new Set(['python/distributed_runtime/salad_dispatch.py', 'python/tests/test_salad_dispatch.py']);
+export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && f !== mediaWorker && !museRouterPython.has(f) && !museMediaPython.has(f) && !antseedWhisperPython.has(f) && !preOwnerLauncher.has(f) && !preIdentityFiles.has(f) && !antseedKittenPython.has(f) && !transcriptionPython.has(f) && !turboFiles.has(f) && !saladPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !ggufStagePython.has(f) && !kokoroPython.has(f) && !checkpointControlPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !saladDispatchPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
 
 // Shared barrels must not expand a focused change into the complete Agent suite.
 // Keep executable tests in the source directory, including named regression siblings.
@@ -314,6 +316,9 @@ with tempfile.TemporaryDirectory() as tmp:
   }
   if (files.some(f => checkpointControlPython.has(f))) {
     add('python', 'python3', ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', 'test_checkpoint_control.py'], 'workspace checkpoint control (local sockets only)');
+  }
+  if (files.some(f => saladDispatchPython.has(f))) {
+    add('python', 'python3', ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', 'test_salad_dispatch.py'], 'private Salad dispatch (loopback fakes, no model or GPU)');
   }
   if (files.some(f => linkProbePython.has(f))) {
     add('python', 'python3', ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', 'test_link_probe.py'], 'two-host TCP link probe (loopback only)');
