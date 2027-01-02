@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.178.0] - 2027-01-02
+
+### Changed
+
+- Profile now shows the privacy policy and account deletion controls directly. People with a linked Mycellios account can request its separate deletion when the operator has configured privacy email delivery.
+
 ## [0.177.1] - 2027-01-02
 
 ### Fixed
