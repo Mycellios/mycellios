@@ -1,5 +1,16 @@
 # Status and evidence
 
+## Private Salad dispatch
+
+The operator CLI routes whole tasks to three endpoints. Qwen4 and private
+Cyber can run independently. The media endpoint runs one job at a time,
+including the image stage that precedes video. The memory plan is local
+to each host. There is no remote tensor paging or cross-host VRAM pool.
+The local TLS exercise used simulated endpoints for dispatch, failure
+handling, authentication separation and media recovery. Physical concurrency,
+peak memory, output parity and first-content latency remain unverified.
+See [operator setup](../deploy/muse-router/README.md).
+
 ## Dividing a model between CPU nodes: summary, 2026-12-25
 
 The sections below, down to the private node teams, measured private routes, almost
