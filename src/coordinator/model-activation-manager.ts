@@ -331,7 +331,7 @@ export class DynamicModelActivationManager implements ModelActivationManager {
 
   async readyToClaim(model: StoredRequestedModel): Promise<boolean> {
     if (this.closed || this.isBusy()) return false;
-    if (!model.profile?.nativeCapacityKey) return true;
+    if (model.minimumNodes !== 1 && !model.profile?.nativeCapacityKey) return true;
     // A newly connected node counts toward capacity before the runtime and
     // directed probes have completed. Leave the operation lease free while
     // those measurements arrive, so another model can activate meanwhile.
