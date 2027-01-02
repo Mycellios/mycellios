@@ -396,20 +396,6 @@ function incidentDefinition(message: string): IncidentDefinition {
             intrinsicallyRetryable: false,
         };
     }
-    // Right after a coordinator restart the workers are still reconnecting, so a
-    // plain network error says nothing about the model and must be retried.
-    if (/(?:^|: )fetch failed$|runtime_stream_connect_timeout:\d+/.test(normalized.trim())) {
-        return {
-            code: "network_prepare_timeout",
-            scope: "network",
-            title: "The stage connection was interrupted",
-            summary: "A network connection to a stage failed, usually while devices reconnect after a restart.",
-            remedy: "Mycellios closes the incomplete route and retries with the currently reachable nodes.",
-            steps: ROUTE_REBUILD_STEPS,
-            automaticAction: "rebuild_route",
-            intrinsicallyRetryable: true,
-        };
-    }
     if (normalized.includes("unsupported_model")
         || normalized.includes("adapter_contract")
         || normalized.includes("model_architecture")) {
@@ -445,6 +431,20 @@ function incidentDefinition(message: string): IncidentDefinition {
             ]),
             automaticAction: "none",
             intrinsicallyRetryable: false,
+        };
+    }
+    // Right after a coordinator restart the workers are still reconnecting, so a
+    // plain network error says nothing about the model and must be retried.
+    if (/(?:^|: )fetch failed$|runtime_stream_connect_timeout:\d+|runtime_stream_(?:destination_disconnected|transport_disconnected|recovery_timeout)/.test(normalized.trim())) {
+        return {
+            code: "network_prepare_timeout",
+            scope: "network",
+            title: "The stage connection was interrupted",
+            summary: "A network connection to a stage failed, usually while devices reconnect after a restart.",
+            remedy: "Mycellios closes the incomplete route and retries with the currently reachable nodes.",
+            steps: ROUTE_REBUILD_STEPS,
+            automaticAction: "rebuild_route",
+            intrinsicallyRetryable: true,
         };
     }
     return {
