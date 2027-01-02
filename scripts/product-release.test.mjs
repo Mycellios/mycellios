@@ -566,7 +566,7 @@ function deliveryFixture(t) {
     }
     return { error, output: readFileSync(output, 'utf8'), requests: [...new Set(readFileSync(log, 'utf8').split('\n').filter(Boolean))].sort() };
   };
-  return { run, prior, hostedPrior, release, hosted, mixed };
+  return { run, prior, hostedPrior, release, hosted, mixed, commit };
 }
 
 function served(revision, version, desktop) {
@@ -602,6 +602,30 @@ test('hosted admission and verification ship server changes without ever reading
     { ...served(hosted, '0.62.0'), '/ready': { status: 'ready', revision: hosted, draining: true } },
     { ...served(hosted, '0.62.0'), '/ready': { status: 'ready', revision: release, draining: false } },
   ]) assert.match(run('verify-hosted', { head: hosted, routes }).error, /web not verified/);
+});
+
+test('reviewed mixed delivery keeps native notes and expires on any new client edit', t => {
+  const { run, release, hosted, mixed, commit } = deliveryFixture(t);
+  const client = 'src/agent/apps/web/src/app.tsx';
+  const review = (through, files, base = release) => commit('config/hosted-compatibility.json',
+    JSON.stringify({ base, through, files, reason: 'Additive RPC with client fallback' }));
+  const plan = head => run('plan-hosted', { head, routes: {} }).output.trim();
+  assert.equal(plan(mixed), 'version=');
+  assert.equal(plan(review(mixed, [], release)), 'version=');
+  assert.equal(plan(review(mixed, [client], hosted)), 'version=');
+  const approved = review(mixed, [client]);
+  assert.equal(plan(approved), 'version=0.62.0');
+  const admitted = run('assert-hosted', { head: approved, routes: served(hosted, '0.62.0'),
+    env: { HOSTED_PRODUCT_VERSION: '0.62.0' } });
+  assert.equal(admitted.error, '');
+  assert.deepEqual(admitted.requests, ['/agent/ready', '/ready']);
+  const next = desktop => run('admit-next', { head: approved, routes: served(approved, '0.62.0', desktop) });
+  assert.match(next('0.61.0').output, /^ready=false$/m);
+  assert.match(next('0.62.0').output, /^ready=true$/m);
+  assert.equal(plan(commit('src/agent/apps/api/src/ready.ts', 'updated')), 'version=0.62.0');
+  assert.equal(plan(commit(client, 'unreviewed')), 'version=');
+  const migration = 'src/agent/packages/db/prisma/migrations/new/migration.sql';
+  assert.equal(plan(review(commit(migration, 'SELECT 1;'), [client, migration])), 'version=');
 });
 
 test('the next product version still waits for the installers after a server delivery', t => {
