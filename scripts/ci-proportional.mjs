@@ -356,7 +356,8 @@ with tempfile.TemporaryDirectory() as tmp:
   }
   for (const file of code.filter(f => /\.[cm]?js$/.test(f))) {
     add('.', 'node', ['--check', file], `syntax: ${file}`);
-    if (/\.test\.[cm]js$/.test(file) && file !== 'scripts/ci-fast-delivery.test.mjs' && file !== desktopDownloadBrowserTest && file !== linuxInstallerTest) {
+    // The store test inspects a prepared Capacitor package (out/), which this runner never builds.
+    if (/\.test\.[cm]js$/.test(file) && file !== 'scripts/ci-fast-delivery.test.mjs' && file !== desktopDownloadBrowserTest && file !== linuxInstallerTest && file !== 'src/agent/infra/store/store.test.mjs') {
       if (file.startsWith('src/agent/')) agentScriptTests.push(file);
       else if (!file.startsWith('sidecars/demo-video/')) rootScriptTests.push(file);
     }
