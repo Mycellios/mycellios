@@ -71,8 +71,13 @@ function contains(ancestor, revision) {
   }
 }
 
+// These two coordinator files decide which installed releases are admitted or updated.
+const releaseGates = new Set(['src/coordinator/release-admission.ts', 'src/coordinator/node-auto-update.ts']);
 const serverSource = path => /^src\/agent\/apps\/(api|worker)\/src\/[A-Za-z0-9._/-]+$/.test(path) ||
-  path === 'src/agent/packages/adapters/src/executor.ts';
+  path === 'src/agent/packages/adapters/src/executor.ts' ||
+  /^src\/coordinator\/[A-Za-z0-9._/-]+\.ts$/.test(path) && !releaseGates.has(path) ||
+  // The one shared contract that only the coordinator runs; other surfaces import its types.
+  path === 'src/contracts/activation-incident.ts';
 
 // Exact files that may travel with a server change; none of them justifies a deploy on its own.
 const serverCompanions = new Set([
@@ -81,7 +86,7 @@ const serverCompanions = new Set([
 ]);
 const accompaniesServer = path => serverCompanions.has(path) ||
   /^src\/agent\/changelog\.d\/[A-Za-z0-9._-]+\.md$/.test(path) ||
-  /^src\/agent\/packages\/adapters\/src\/[A-Za-z0-9._/-]+\.test\.ts$/.test(path);
+  /^(src\/agent\/packages\/adapters\/src|tests)\/[A-Za-z0-9._/-]+\.test\.ts$/.test(path);
 
 export function isHostedOnlyChange(paths) {
   return paths.some(serverSource) && paths.every(path => serverSource(path) || accompaniesServer(path));

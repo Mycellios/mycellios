@@ -54,16 +54,18 @@ place.
 
 ## Server changes during installer publication
 
-A protected main push can deploy Agent API, worker and server executor changes
-while the current installers are still building. The hosted release keeps the
+A protected main push can deploy Agent API, worker, server executor and
+coordinator changes while the current installers are still building. The hosted release keeps the
 product version and leaves installer jobs and artifacts alone. Its release
 notes wait for the next coordinated version.
 
 Eligibility uses the cumulative product diff from the commit that introduced
 the version, including the actual files behind the Agent pin. The server entry
 points are Agent API and worker source and `packages/adapters/src/executor.ts`
-in Agent. Desktop imports other adapters. Keep those, client changes, shared
-contracts, dependencies, migrations and workflow changes on the coordinated
+in Agent, plus the Engine coordinator and the activation incident contract that
+only the coordinator runs. The release admission and node auto-update files
+stay coordinated because they gate installed releases. Desktop imports other adapters. Keep those, client changes, shared
+contracts other than that one, dependencies, migrations and workflow changes on the coordinated
 path. Only the accompanying files explicitly listed in `isHostedOnlyChange`
 may travel with server changes. They cannot trigger a hosted release by themselves.
 

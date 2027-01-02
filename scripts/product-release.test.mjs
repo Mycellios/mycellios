@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -92,6 +92,24 @@ test('a later main commit only admits the original release while it carries that
   }
 });
 
+test('coordinator changes ship without waiting for installers', () => {
+  const coordinator = 'src/coordinator/server.ts';
+  const contract = 'src/contracts/activation-incident.ts';
+  assert.equal(isHostedOnlyChange([coordinator, contract, 'tests/activation-incident.test.ts']), true);
+  assert.equal(isHostedOnlyChange([coordinator, 'src/contracts/control-api.ts']), false);
+  assert.equal(isHostedOnlyChange([coordinator, 'src/worker/loopback-connect.ts']), false);
+  assert.equal(isHostedOnlyChange(['tests/activation-incident.test.ts']), false);
+});
+
+test('installed clients never run coordinator code or the server-only contract', () => {
+  // src/program, src/benchlab and src/demo.ts are developer tools, not shipped clients.
+  const imports = spawnSync('git', ['grep', '-nE',
+    String.raw`^(import|export) [^t].*(/coordinator/|/activation-incident\.js)|^\} from "[^"]*(/coordinator/|/activation-incident\.js)`,
+    '--', 'src', ':!src/coordinator', ':!src/program', ':!src/benchlab', ':!src/demo.ts', ':!src/agent'],
+  { encoding: 'utf8' });
+  assert.equal(imports.status, 1, imports.stdout);
+});
+
 test('hosted eligibility requires API or worker source and rejects other release inputs', () => {
   const api = 'src/agent/apps/api/src/chat/route.ts';
   const worker = 'src/agent/apps/worker/src/jobs/sync.ts';
@@ -119,7 +137,8 @@ test('hosted eligibility requires API or worker source and rejects other release
     'src/agent/packages/contracts/src/index.ts',
     'src/agent/package-lock.json',
     'src/contracts/marketing-pages.ts',
-    'src/coordinator/server.ts',
+    'src/coordinator/release-admission.ts',
+    'src/coordinator/node-auto-update.ts',
     'python/distributed_runtime/decision_graph.py',
     'landing/src/App.tsx',
     'scripts/product-changes.mjs',
